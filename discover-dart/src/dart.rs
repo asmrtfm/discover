@@ -43,6 +43,10 @@ pub struct Entity {
   pub name: String,
   /// 1-based line of the node (for annotated declarations, the annotation's line).
   pub line: usize,
+  /// 1-based line of the declaration header (after any leading annotations).
+  pub header_line: usize,
+  /// 1-based last line of the declaration (including its body).
+  pub end_line: usize,
   /// The declaration's header line (the `--depth signatures` text).
   pub header: String,
   /// The whole declaration (the `--depth full` text).
@@ -57,6 +61,12 @@ pub struct Definition {
   pub name: String,
   /// 1-based line of the node.
   pub line: usize,
+  /// 1-based line of the declaration header (after any leading annotations).
+  pub header_line: usize,
+  /// 1-based last line of the definition (including its body).
+  pub end_line: usize,
+  /// Whether this member is annotated with `@override`.
+  pub is_override: bool,
   /// The whole declaration.
   pub full: String,
 }
@@ -156,6 +166,9 @@ pub fn extract(root: &DartRoot) -> Facts {
     kind: e.kind,
     name: e.name.clone(),
     line: e.line,
+    header_line: e.header_line,
+    end_line: e.end_line,
+    is_override: false,
     full: e.full.clone(),
   });
   let mut definitions: Vec<Definition> = entity_definitions.chain(member_definitions).collect();
@@ -240,10 +253,14 @@ pub(crate) fn declaration_entity(node: &DartNode<'_>, keyword: &'static str) -> 
     .find(|l| has_keyword(l, keyword))
     .unwrap_or_else(|| first_line(&full))
     .to_string();
+  let line = node.start_pos().line() + 1;
+  let header_offset = full.split('\n').position(|l| l == header).unwrap_or(0);
   Entity {
     kind: keyword,
     name,
-    line: node.start_pos().line() + 1,
+    line,
+    header_line: line + header_offset,
+    end_line: node.end_pos().line() + 1,
     header,
     full,
   }
@@ -251,31 +268,85 @@ pub(crate) fn declaration_entity(node: &DartNode<'_>, keyword: &'static str) -> 
 
 fn function_entity(node: &DartNode<'_>) -> Entity {
   let full = node.text().to_string();
+  let line = node.start_pos().line() + 1;
+  let end_line = node
+    .next()
+    .filter(|n| n.kind() == "function_body")
+    .map_or_else(|| node.end_pos().line() + 1, |body| body.end_pos().line() + 1);
   Entity {
     kind: "function",
     name: node
       .field("name")
       .map(|n| n.text().to_string())
       .unwrap_or_else(|| "?".to_string()),
-    line: node.start_pos().line() + 1,
+    line,
+    header_line: line,
+    end_line,
     header: first_line(&full).to_string(),
     full,
   }
 }
 
+/// Whether a member signature is annotated with `@override`.
+fn has_override_annotation(node: &DartNode<'_>) -> bool {
+  let check_prev = |n: &DartNode<'_>| {
+    let mut cur = n.prev();
+    while let Some(prev) = cur {
+      if prev.kind() == "annotation" {
+        if prev.text().trim() == "@override" {
+          return true;
+        }
+        cur = prev.prev();
+      } else {
+        break;
+      }
+    }
+    false
+  };
+  if check_prev(node) {
+    return true;
+  }
+  for ancestor in node.ancestors() {
+    match ancestor.kind().as_ref() {
+      "method_signature" | "method_declaration" | "class_member" => {
+        if ancestor
+          .children()
+          .any(|c| c.kind() == "annotation" && c.text().trim() == "@override")
+          || check_prev(&ancestor)
+        {
+          return true;
+        }
+        if ancestor.kind() == "class_member" {
+          break;
+        }
+      }
+      "class_body" | "extension_body" | "enum_body" | "program" => break,
+      _ => {}
+    }
+  }
+  false
+}
+
 /// The definition behind a signature that isn't an entity. Its code is the whole method, body included; a signature with no enclosing method has only itself.
 fn member_definition(node: &DartNode<'_>, kind: &'static str) -> Definition {
+  let line = node.start_pos().line() + 1;
+  let method = node.ancestors().find(|a| a.kind() == "method_declaration");
+  let end_line = method
+    .as_ref()
+    .map(|m| m.end_pos().line() + 1)
+    .or_else(|| node.next().filter(|n| n.kind() == "function_body").map(|b| b.end_pos().line() + 1))
+    .unwrap_or_else(|| node.end_pos().line() + 1);
   Definition {
     kind,
     name: node
       .field("name")
       .map(|n| n.text().to_string())
       .unwrap_or_else(|| "?".to_string()),
-    line: node.start_pos().line() + 1,
-    full: node
-      .ancestors()
-      .find(|a| a.kind() == "method_declaration")
-      .map_or_else(|| node.text().to_string(), |method| method.text().to_string()),
+    line,
+    header_line: line,
+    end_line,
+    is_override: has_override_annotation(node),
+    full: method.map_or_else(|| node.text().to_string(), |m| m.text().to_string()),
   }
 }
 
@@ -286,10 +357,13 @@ pub(crate) fn variable_entity(node: &DartNode<'_>) -> Entity {
     .chars()
     .take_while(|c| c.is_alphanumeric() || *c == '_')
     .collect();
+  let line = node.start_pos().line() + 1;
   Entity {
     kind: "variable",
     name: if name.is_empty() { "?".to_string() } else { name },
-    line: node.start_pos().line() + 1,
+    line,
+    header_line: line,
+    end_line: node.end_pos().line() + 1,
     header: first_line(&full).to_string(),
     full,
   }
@@ -308,4 +382,43 @@ pub fn references(root: &DartRoot, pattern: &Pattern) -> Vec<usize> {
     .map(|m| m.get_node().start_pos().line() + 1)
     .collect();
   lines.into_iter().collect()
+}
+
+/// Every identifier, type_identifier, and bare `$ident` string-interpolation
+/// occurrence outside `import`/`export` directives, mapped to its ascending,
+/// deduplicated 1-based line numbers.
+pub fn all_references(root: &DartRoot) -> std::collections::BTreeMap<String, Vec<usize>> {
+  let mut by_name: std::collections::BTreeMap<String, std::collections::BTreeSet<usize>> =
+    std::collections::BTreeMap::new();
+  for node in root.root().dfs() {
+    let kind = node.kind();
+    let name = match kind.as_ref() {
+      "identifier" | "type_identifier" => node.text().to_string(),
+      "identifier_dollar_escaped" => {
+        let text = node.text();
+        text.strip_prefix('$').unwrap_or(&text).to_string()
+      }
+      "template_substitution" => {
+        let text = node.text();
+        if let Some(rest) = text.strip_prefix('$') {
+          if rest.starts_with('{') || rest.is_empty() {
+            continue;
+          }
+          rest.to_string()
+        } else {
+          continue;
+        }
+      }
+      _ => continue,
+    };
+    if node.ancestors().any(|a| a.kind() == "import_or_export") {
+      continue;
+    }
+    let line = node.start_pos().line() + 1;
+    by_name.entry(name).or_default().insert(line);
+  }
+  by_name
+    .into_iter()
+    .map(|(name, lines)| (name, lines.into_iter().collect()))
+    .collect()
 }

@@ -1,7 +1,9 @@
 //! Help pages, laid out like `gh`'s: `discover --help` prints the top-level page, whose COMMANDS section lists each subcommand with its summary, and `discover COMMAND --help` prints that subcommand's own page. Every page follows the man page format: section headings at the margin, text indented 7 columns, entry descriptions 14, each paragraph one line in the source; [`fill`] breaks paragraphs to the line width when printed.
 
 pub mod attributes;
+pub mod callsites;
 pub mod config;
+pub mod dead_code;
 pub mod dead_files;
 pub mod definition;
 pub mod endpoints;
@@ -65,13 +67,19 @@ pub trait Help {
   fn is_live() -> Page {
     is_live::is_live()
   }
+  fn callsites() -> Page {
+    callsites::callsites()
+  }
+  fn dead_code() -> Page {
+    dead_code::dead_code()
+  }
 }
 
 /// Core's generic pages, for when no language is known: every public subcommand, as core describes it.
 pub struct Generic;
 
 impl Help for Generic {
-  const COMMANDS: &'static [&'static str] = &["resolve", "inspect", "definition", "usages", "attributes", "endpoints", "importers", "trace", "prune", "dead-files", "is-live"];
+  const COMMANDS: &'static [&'static str] = &["resolve", "inspect", "definition", "usages", "attributes", "endpoints", "importers", "trace", "callsites", "dead-code", "prune", "dead-files", "is-live"];
 }
 
 /// The page of `command` for language `H`: `config` for every language, any other subcommand only when `H` implements it.
@@ -93,6 +101,8 @@ pub fn page<H: Help>(command: &str) -> Option<Page> {
     "endpoints" => H::endpoints(),
     "importers" => H::importers(),
     "trace" => H::trace(),
+    "callsites" => H::callsites(),
+    "dead-code" => H::dead_code(),
     "prune" => H::prune(),
     "dead-files" => H::dead_files(),
     "is-live" => H::is_live(),

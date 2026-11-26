@@ -18,6 +18,8 @@
 //!   usages --assets <asset-path>
 //!   attributes <class> <file>
 //!   endpoints [<url-regex> ...] [--all] [-v|--verbose]
+//!   callsites [-r|--recursive] [-L|--depth <N>] [--strict] <entity> <file>
+//!   dead-code [--strict] [<files ...>]
 
 mod commands;
 mod common;
@@ -26,7 +28,7 @@ mod graph;
 mod help;
 mod project;
 
-use commands::{attributes, definition, endpoints, inspect, resolve, usages};
+use commands::{attributes, callsites, dead_code, definition, endpoints, inspect, resolve, usages};
 use discover_core::cli;
 use discover_core::help::Help;
 use help::DartHelp;
@@ -61,6 +63,8 @@ pub fn main() -> ExitCode {
       "usages" => usages::cmd_usages(graph, args),
       "attributes" => attributes::cmd_attributes(graph, args),
       "endpoints" => endpoints::cmd_endpoints(graph, args),
+      "callsites" => callsites::cmd_callsites(graph, args),
+      "dead-code" => dead_code::cmd_dead_code(graph, args),
       _ => unreachable!("checked against COMMANDS"),
     }
   })

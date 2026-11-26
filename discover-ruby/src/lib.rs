@@ -58,6 +58,10 @@ pub fn main() -> ExitCode {
     "trace" => trace::cmd_trace(graph, args),
     // endpoints is Dart only for now: no output, exit 1.
     "endpoints" => Ok(1),
+    // callsites is Dart only for now: no output, exit 1.
+    "callsites" => Ok(1),
+    // dead-code is Dart only for now: no output, exit 1.
+    "dead-code" => Ok(1),
     _ => unreachable!("checked against COMMANDS"),
   })
 }

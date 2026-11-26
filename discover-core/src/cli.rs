@@ -58,6 +58,10 @@ const COMMANDS: &[&str] = &[
   "attributes",
   // Dart only for now; the other languages accept it and exit 1 without output.
   "endpoints",
+  // Dart only for now; the other languages accept it and exit 1 without output.
+  "callsites",
+  // Dart only for now; the other languages accept it and exit 1 without output.
+  "dead-code",
 ];
 
 /// The workspace version and the time of the build, written into the binary
@@ -182,6 +186,7 @@ fn help(langs: &[Language]) -> ! {
   let (lang, commands, page) = help_source(langs, &args);
   // Builds the page of the first word that names a subcommand, or the top-level page.
   let text = match args.iter().find(|arg| *arg == "config" || COMMANDS.contains(&arg.as_str())) {
+    Some(command) if command == "config" => help::config::render_config(langs, lang),
     Some(command) => match page(command) {
       Some(p) => help::render(command, &p),
       // Refuses a subcommand the language doesn't implement.

@@ -12,7 +12,7 @@ use discover_core::help::{Help, Page};
 pub struct DartHelp;
 
 impl Help for DartHelp {
-  const COMMANDS: &'static [&'static str] = &["resolve", "inspect", "definition", "usages", "attributes", "endpoints", "importers", "trace", "prune", "dead-files", "is-live"];
+  const COMMANDS: &'static [&'static str] = &["resolve", "inspect", "definition", "usages", "attributes", "endpoints", "importers", "trace", "callsites", "dead-code", "prune", "dead-files", "is-live"];
 
   fn resolve() -> Page {
     resolve::resolve()

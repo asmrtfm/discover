@@ -8,12 +8,13 @@ use crate::dart::{self, Directive, Facts};
 use crate::project::{Project, generated_extensions};
 use ast_grep_core::Pattern;
 use ast_grep_language::Dart;
-use discover_core::cache::{Caches, Fnv};
+use discover_core::cache::{Caches, Fnv, Slot};
 use discover_core::graph::{EntityUse, Importers, Lang, Row};
 use discover_core::memo::Memo;
 use discover_core::par::par_map;
 use discover_core::project::custom_entries;
-use std::collections::{BTreeSet, HashMap, HashSet};
+use serde::{Deserialize, Serialize};
+use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
@@ -22,6 +23,28 @@ use std::sync::Arc;
 pub const ENTRY: &str = "lib/main.dart";
 
 pub type Graph = discover_core::graph::Graph<DartLang>;
+
+/// One cached declaration/definition with its full 1-based line span.
+#[derive(Clone, Debug, Serialize, Deserialize)]
+pub struct CachedDef {
+  pub kind: String,
+  pub name: String,
+  pub start_line: usize,
+  pub header_line: usize,
+  pub end_line: usize,
+  #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+  pub is_override: bool,
+}
+
+/// Cached definitions and identifier references for a single Dart file.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+pub struct FileSymbols {
+  pub definitions: Vec<CachedDef>,
+  pub references: BTreeMap<String, Vec<usize>>,
+}
+
+/// Repo-relative file → its cached definitions and identifier references.
+pub type Symbols = BTreeMap<String, FileSymbols>;
 
 pub struct DartLang {
   pub project: Project,
@@ -59,7 +82,7 @@ impl DartLang {
     })
   }
 
-  fn pattern(&self, name: &str) -> Option<Arc<Pattern>> {
+  pub(crate) fn pattern(&self, name: &str) -> Option<Arc<Pattern>> {
     self
       .patterns
       .get(name, || Pattern::try_new(name, Dart).ok().map(Arc::new))
@@ -103,6 +126,64 @@ impl DartLang {
       );
     }
     names
+  }
+
+  fn symbols_slot(&self, caches: &Caches) -> Slot {
+    caches.slot("symbols_cache.json")
+  }
+
+  /// Builds `symbols_cache.json`: every source file (and its generated
+  /// extensions) mapped to its definitions with start/end lines and its
+  /// identifier references outside directives.
+  pub fn build_symbols(&self, caches: &Caches) -> Result<Symbols, String> {
+    eprintln!("Building symbols cache");
+    let files: Vec<PathBuf> = self
+      .project
+      .relevant_files()
+      .into_iter()
+      .flat_map(|base| {
+        let mut group = vec![base.clone()];
+        group.extend(generated_extensions(&base));
+        group
+      })
+      .collect();
+
+    let entries: Vec<(String, FileSymbols)> = par_map(&files, |path| {
+      let rel = self.project.rel(path);
+      let Ok(src) = fs::read_to_string(path) else {
+        return (rel, FileSymbols::default());
+      };
+      let root = dart::parse(&src);
+      let facts = dart::extract(&root);
+      let definitions = facts
+        .definitions
+        .into_iter()
+        .map(|d| CachedDef {
+          kind: d.kind.to_string(),
+          name: d.name,
+          start_line: d.line,
+          header_line: d.header_line,
+          end_line: d.end_line,
+          is_override: d.is_override,
+        })
+        .collect();
+      let references = dart::all_references(&root);
+      (rel, FileSymbols { definitions, references })
+    });
+
+    let symbols: Symbols = entries.into_iter().collect();
+    caches.put_json(&self.symbols_slot(caches), &symbols)?;
+    Ok(symbols)
+  }
+
+  /// Reads `symbols_cache.json`, building it on first use (or when stale,
+  /// unless `--no-rebuild` was given).
+  pub fn symbols(&self, caches: &Caches) -> Result<Symbols, String> {
+    let slot = self.symbols_slot(caches);
+    match caches.json(&slot) {
+      Some(symbols) => Ok(symbols),
+      None => self.build_symbols(caches),
+    }
   }
 }
 
@@ -305,6 +386,24 @@ impl Lang for DartLang {
       }
     }
     Ok(index)
+  }
+
+  fn rebuild(&self, caches: &Caches) -> Result<(), String> {
+    self.build_symbols(caches)?;
+    Ok(())
+  }
+
+  fn prune(&mut self, caches: &mut Caches, file: &str) -> Result<(), String> {
+    let slot = self.symbols_slot(caches);
+    let path = slot.path();
+    if let Some(mut symbols) = fs::read_to_string(path)
+      .ok()
+      .and_then(|t| serde_json::from_str::<Symbols>(&t).ok())
+    {
+      symbols.remove(file);
+      caches.write(path, &discover_core::cache::to_json(&symbols)?)?;
+    }
+    Ok(())
   }
 }
 
