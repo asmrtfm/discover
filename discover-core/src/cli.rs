@@ -86,8 +86,10 @@ pub fn main<L: Lang>(
 
 /// What a language exposes so that the discover binary can identify it and run it.
 pub struct Language {
-  /// The value of `--lang=<lang>` that selects this language.
+  /// The canonical value of `--lang=<lang>` that selects this language.
   pub name: &'static str,
+  /// Additional `--lang=<lang>` names and shorthands that select this language.
+  pub aliases: &'static [&'static str],
   /// The file extensions of this language's source files, without the dot.
   pub extensions: &'static [&'static str],
   /// The manifest files at a project's root that identify this language.
@@ -100,6 +102,13 @@ pub struct Language {
   pub commands: &'static [&'static str],
   /// This language's page for a subcommand, or None when it doesn't implement it: [`help::page`](crate::help::page) for its `Help`.
   pub page: fn(&str) -> Option<Page>,
+}
+
+impl Language {
+  /// Whether `name` selects this language, either by its canonical name or an alias.
+  pub fn matches(&self, name: &str) -> bool {
+    self.name == name || self.aliases.contains(&name)
+  }
 }
 
 /// Names the directories that the source scan skips.
@@ -166,7 +175,7 @@ fn help_source(langs: &[Language], args: &[String]) -> (Option<&'static str>, &'
     .find_map(|arg| arg.strip_prefix("--lang=").map(str::to_string))
     .or_else(|| crate::project::project_config().and_then(|config| config.lang()))
     .or_else(|| detect_lang(langs, args).map(str::to_string));
-  match name.as_deref().and_then(|name| langs.iter().find(|lang| lang.name == name)) {
+  match name.as_deref().and_then(|name| langs.iter().find(|lang| lang.matches(name))) {
     // Uses the language's own pages.
     Some(lang) => (Some(lang.name), lang.commands, lang.page),
     // Uses core's generic pages for every public subcommand.
@@ -185,7 +194,7 @@ fn help(langs: &[Language]) -> ! {
   let args: Vec<String> = std::env::args().skip(1).collect();
   let (lang, commands, page) = help_source(langs, &args);
   // Builds the page of the first word that names a subcommand, or the top-level page.
-  let text = match args.iter().find(|arg| *arg == "config" || COMMANDS.contains(&arg.as_str())) {
+  let text = match args.iter().find(|arg| *arg == "config" || *arg == "completions" || COMMANDS.contains(&arg.as_str())) {
     Some(command) if command == "config" => help::config::render_config(langs, lang),
     Some(command) => match page(command) {
       Some(p) => help::render(command, &p),

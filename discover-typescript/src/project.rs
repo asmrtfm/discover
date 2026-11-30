@@ -3,15 +3,13 @@
 //! hardcoded; it is all read from the project:
 //!   source files — TypeScript and JavaScript modules the project hasn't gitignored (declaration files and tests excluded)
 //!   path aliases — tsconfig.json compilerOptions.paths / baseUrl, following `extends`
-//!   entry points — $DISCOVER_ENTRY or `entries` in discover.conf, else what package.json and the docker files start, else the conventional index/server/app/main module at the root or in src/
+//!   entry points — $DISCOVER_ENTRY or `entries` in discover.conf, else the first existing file among index.{ts,tsx,js,jsx}, src/index.{ts,tsx,js,jsx}, server.{ts,tsx,js,jsx}, src/server.{ts,tsx,js,jsx}, app.{ts,tsx,js,jsx}, src/app.{ts,tsx,js,jsx}
 
-use crate::ts::is_script;
 use discover_core::project::{self, relative};
 use serde_json::Value;
 use std::collections::HashSet;
 use std::fs;
 use std::path::{Path, PathBuf};
-use std::process::Command;
 
 pub struct Project {
   /// The directory the command is run from, canonical.
@@ -204,120 +202,26 @@ impl Project {
     }
   }
 
-  /// Adds a path the project starts from, unless it isn't a source file the project keeps (`main` often points at build output).
-  fn add_started(&mut self, target: &str, git: bool) {
-    let Some(rel) = self.resolve_module_path(&self.root.join(target).to_string_lossy()) else {
-      return;
-    };
-    if is_script(&rel) && !is_excluded(&rel) && !(git && self.git_ignored(&rel)) {
-      self.add_entry(rel);
-    }
-  }
-
   /// Entry points, in order of precedence:
   ///   custom entries (DISCOVER_ENTRY or discover.conf), used instead of everything below
-  ///   everything the project starts: package.json source/module/main/bin, the files package.json scripts run, Dockerfile CMD/ENTRYPOINT and docker-compose command
-  ///   otherwise the first of index / server / app / main, at the root or in src/, that exists
+  ///   otherwise the first existing file among index.{ts,tsx,js,jsx}, src/index.{ts,tsx,js,jsx}, server.{ts,tsx,js,jsx}, src/server.{ts,tsx,js,jsx}, app.{ts,tsx,js,jsx}, src/app.{ts,tsx,js,jsx}
   fn detect_entries(&mut self) -> Result<(), String> {
     if let Some(listed) = project::custom_entries(&self.root)? {
       listed.into_iter().for_each(|rel| self.add_entry(rel));
       return Ok(());
     }
 
-    let git = project::in_git(&self.root);
-    let pkg = fs::read_to_string(self.root.join("package.json"))
-      .ok()
-      .and_then(|t| serde_json::from_str::<Value>(&t).ok());
-    let mut started: Vec<String> = pkg.as_ref().map(package_targets).unwrap_or_default();
-    started.extend(docker_targets(&self.root));
-    for target in started {
-      self.add_started(&target, git);
-    }
-    if !self.entries.is_empty() {
-      return Ok(());
-    }
-
-    for base in ["index", "src/index", "server", "src/server", "app", "src/app", "src/main", "main"] {
-      if let Some(rel) = self.resolve_module_path(&self.root.join(base).to_string_lossy()) {
-        if is_script(&rel) {
-          self.add_entry(rel);
-          break;
+    for base in ["index", "src/index", "server", "src/server", "app", "src/app"] {
+      for ext in [".ts", ".tsx", ".js", ".jsx"] {
+        let candidate = format!("{base}{ext}");
+        if let Some(path) = self.existing(&candidate) {
+          self.add_entry(self.rel(&path));
+          return Ok(());
         }
       }
     }
     Ok(())
   }
-
-  fn git_ignored(&self, rel: &str) -> bool {
-    Command::new("git")
-      .arg("-C")
-      .arg(&self.root)
-      .args(["check-ignore", "-q", rel])
-      .status()
-      .is_ok_and(|s| s.success())
-  }
-}
-
-/// The files package.json says start the project: source/module/main, bin (a path or a map of command to path) and what its scripts run.
-pub fn package_targets(pkg: &Value) -> Vec<String> {
-  let mut targets: Vec<String> = ["source", "module", "main"]
-    .iter()
-    .filter_map(|k| pkg.get(k)?.as_str().map(str::to_string))
-    .collect();
-  match pkg.get("bin") {
-    Some(Value::String(path)) => targets.push(path.clone()),
-    Some(Value::Object(paths)) => targets.extend(paths.values().filter_map(Value::as_str).map(str::to_string)),
-    _ => {}
-  }
-  let scripts = pkg.get("scripts").and_then(Value::as_object);
-  for command in scripts.into_iter().flat_map(|s| s.values()).filter_map(Value::as_str) {
-    targets.extend(runner_targets(command).into_iter().map(str::to_string));
-  }
-  targets
-}
-
-/// The file arguments of JS runtimes in a shell command. A word starting with `-` is a flag, not a file.
-pub fn runner_targets(command: &str) -> Vec<&str> {
-  let words: Vec<&str> = command.split_whitespace().collect();
-  words
-    .windows(2)
-    .filter(|pair| matches!(pair[0], "node" | "nodemon" | "ts-node" | "tsx" | "bun") && !pair[1].starts_with('-'))
-    .map(|pair| pair[1].trim_matches(['"', '\'', ';']))
-    .collect()
-}
-
-/// Whether a file at the project root is a Dockerfile or a compose file.
-pub fn is_docker_file(name: &str) -> bool {
-  let compose = (name.starts_with("docker-compose") || name.starts_with("compose")) && (name.ends_with(".yml") || name.ends_with(".yaml"));
-  compose || name == "Dockerfile" || name.starts_with("Dockerfile.") || name.ends_with(".Dockerfile")
-}
-
-/// What one Dockerfile or compose file line runs, with the exec-form and quoting characters blanked so `["node", "x.js"]` and `sh -c "node x.js"` read as plain words. None for any other line.
-pub fn docker_command(line: &str) -> Option<String> {
-  let line = line.trim();
-  let lower = line.to_ascii_lowercase();
-  let prefix = ["cmd ", "entrypoint ", "command:", "entrypoint:"].iter().find(|p| lower.starts_with(**p))?;
-  Some(line[prefix.len()..].replace(['[', ']', ',', '"', '\''], " "))
-}
-
-/// The files the docker files at the project root run.
-fn docker_targets(root: &Path) -> Vec<String> {
-  let mut files: Vec<PathBuf> = fs::read_dir(root)
-    .into_iter()
-    .flatten()
-    .flatten()
-    .filter(|e| is_docker_file(&e.file_name().to_string_lossy()))
-    .map(|e| e.path())
-    .collect();
-  // Sorted because directory order varies and entries feed the fingerprint.
-  files.sort();
-  let mut targets = Vec::new();
-  for text in files.iter().filter_map(|f| fs::read_to_string(f).ok()) {
-    for command in text.lines().filter_map(docker_command) {
-      targets.extend(runner_targets(&command).into_iter().map(str::to_string));
-    }
-  }
-  targets
 }
 
 /// Declaration files and tests (*.test.*, *.spec.*, __tests__/, __mocks__/, test/, tests/).

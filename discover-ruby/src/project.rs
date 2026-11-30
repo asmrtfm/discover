@@ -1,7 +1,7 @@
 //! The project being navigated: root, source files, Zeitwerk autoload roots, path and constant resolution, and entry points. Nothing project-specific is hardcoded; it is all read from the project:
 //!   source files — `.rb` and `.rake` files the project hasn't gitignored (tests and vendored code excluded)
 //!   autoloading  — only for projects that use Zeitwerk: a Rails app (config/application.rb defines a `Rails::Application`) or a gem whose lib/ calls `Zeitwerk::Loader.for_gem`. Every other project is linked by its require graph alone.
-//!   entry points — $DISCOVER_ENTRY or `entries` in discover.conf, else Ruby executables in bin/ and exe/, the gemspec's lib file, Rakefile, config.ru and rake tasks, plus in Rails what the framework loads by convention; else main.rb or app.rb
+//!   entry points — $DISCOVER_ENTRY or `entries` in discover.conf, else Ruby executables in bin/, the gemspec's lib file, Rakefile, config.ru and rake tasks, plus in Rails what the framework loads by convention
 
 use crate::rb::{self, Directive, Spec};
 use discover_core::project::{self, relative};
@@ -240,21 +240,18 @@ impl Project {
 
   /// Entry points, in order of precedence:
   ///   custom entries (DISCOVER_ENTRY or discover.conf), used instead of everything below
-  ///   Ruby executables in bin/ and exe/, lib/<name>.rb for each <name>.gemspec, Rakefile, config.ru and lib/tasks/**/*.rake
+  ///   Ruby executables in bin/, lib/<name>.rb for each <name>.gemspec, Rakefile, config.ru and lib/tasks/**/*.rake
   ///   in Rails, also what the framework loads or invokes by convention: everything under config/ and db/, controllers, channels, helpers and mailboxes, and every ERB and Jbuilder template under app/
-  ///   otherwise the first of main.rb, app.rb, lib/main.rb, lib/app.rb that exists
   fn detect_entries(&mut self) -> Result<(), String> {
     if let Some(listed) = project::custom_entries(&self.root)? {
       listed.into_iter().for_each(|rel| self.add_entry(rel));
       return Ok(());
     }
 
-    for dir in ["bin", "exe"] {
-      let mut files: Vec<PathBuf> = fs::read_dir(self.root.join(dir)).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
-      files.sort();
-      for file in files.into_iter().filter(|f| is_ruby_executable(f)) {
-        self.add_entry(format!("{dir}/{}", file.file_name().unwrap_or_default().to_string_lossy()));
-      }
+    let mut files: Vec<PathBuf> = fs::read_dir(self.root.join("bin")).into_iter().flatten().flatten().map(|e| e.path()).filter(|p| p.is_file()).collect();
+    files.sort();
+    for file in files.into_iter().filter(|f| is_ruby_executable(f)) {
+      self.add_entry(format!("bin/{}", file.file_name().unwrap_or_default().to_string_lossy()));
     }
     let mut gemspecs: Vec<String> = fs::read_dir(&self.root)
       .into_iter()
@@ -289,13 +286,6 @@ impl Project {
       .cloned()
       .collect();
     conventional.into_iter().for_each(|f| self.add_entry(f));
-    if !self.entries.is_empty() {
-      return Ok(());
-    }
-
-    if let Some(main) = ["main.rb", "app.rb", "lib/main.rb", "lib/app.rb"].iter().find(|f| self.root.join(f).is_file()) {
-      self.add_entry(main.to_string());
-    }
     Ok(())
   }
 }
@@ -318,7 +308,7 @@ fn listing(root: &Path) -> Vec<String> {
   files
 }
 
-/// Whether a file in bin/ or exe/ is a Ruby program: a `.rb` file, or a script whose shebang runs ruby.
+/// Whether a file in bin/ is a Ruby program: a `.rb` file, or a script whose shebang runs ruby.
 fn is_ruby_executable(path: &Path) -> bool {
   if path.extension().is_some_and(|e| e == "rb") {
     return true;

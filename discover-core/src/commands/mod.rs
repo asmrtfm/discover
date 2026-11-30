@@ -1,5 +1,6 @@
 //! One module per subcommand.
 
+pub mod completions;
 pub mod config;
 pub mod dead_files;
 pub mod definition;

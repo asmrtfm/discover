@@ -39,6 +39,8 @@ use std::process::ExitCode;
 pub const LANGUAGE: cli::Language = cli::Language {
   // Selects Dart with --lang=dart.
   name: "dart",
+  // No additional aliases.
+  aliases: &[],
   // Identifies Dart source files.
   extensions: &["dart"],
   // Identifies a Dart project.

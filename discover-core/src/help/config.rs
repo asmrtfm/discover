@@ -25,7 +25,7 @@ pub fn render_config(langs: &[Language], detected_lang: Option<&str>) -> String 
     format!("<{}>", names.join("|"))
   });
   let entry = detected_lang
-    .and_then(|name| langs.iter().find(|l| l.name == name))
+    .and_then(|name| langs.iter().find(|l| l.matches(name)))
     .map(|l| l.entry_defaults)
     .filter(|d| !d.contains(' '))
     .unwrap_or("<path/to/entry>");

@@ -34,7 +34,7 @@ OPTIONS
        Options are recognized anywhere on the command line.
 
        --lang=LANG
-              Use the navigator for LANG (dart, java, kotlin, ruby or typescript) instead of detecting it.
+              Use the navigator for LANG (dart, java, kotlin/kt, ruby/rb, typescript/ts, javascript/js, or nodejs/node) instead of detecting it.
 
        --rebuild-cache
               Delete and rebuild every cache before running COMMAND. Without a COMMAND, only rebuild.

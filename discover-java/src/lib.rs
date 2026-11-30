@@ -24,6 +24,8 @@ use std::process::ExitCode;
 pub const LANGUAGE: discover_core::cli::Language = discover_core::cli::Language {
   // Selects Java with --lang=java.
   name: "java",
+  // No additional aliases.
+  aliases: &[],
   // Identifies Java source files.
   extensions: &["java"],
   // Lists no manifests, because build.gradle and pom.xml fit Kotlin too.

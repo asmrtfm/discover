@@ -32,12 +32,14 @@ use std::process::ExitCode;
 pub const LANGUAGE: cli::Language = cli::Language {
   // Selects Ruby with --lang=ruby.
   name: "ruby",
+  // Additional shorthands routed to this navigator.
+  aliases: &["rb"],
   // Identifies Ruby source files.
   extensions: &["rb", "rake"],
   // Identifies a Ruby project.
   manifests: &["Gemfile", "gems.rb"],
   // Describes the default entry points in generated config files.
-  entry_defaults: "Ruby executables in bin/ and exe/, lib/<name>.rb for each <name>.gemspec, Rakefile, config.ru and lib/tasks/**/*.rake; in Rails also config/**, db/**, controllers, channels, helpers, mailboxes and templates under app/; else the first of main.rb, app.rb, lib/main.rb, lib/app.rb",
+  entry_defaults: "Ruby executables in bin/, lib/<name>.rb for each <name>.gemspec, Rakefile, config.ru and lib/tasks/**/*.rake; in Rails also config/**, db/**, controllers, channels, helpers, mailboxes and templates under app/",
   // Runs the function below.
   main,
   // Lists the subcommands Ruby implements, for --help.

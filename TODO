@@ -1,0 +1,31 @@
+# AUDIT TESTS
+All tests were moved into .tests/  until they have been through human review.
+
+Beyond that, we should also put together the following to begin identified strong usecases and overall efficacy:
+
+## Two tests
+We should have the following two kinds of tests (in addition to lang-specific unit tests).
+
+### (1) Use of grep
+Look back through a project's .claude_history (claude's .bash_history in that project) to find real greps the model used.
+* For each use of grep:
+  Run an equivilent discover subcommand and capture the results.
+  Did it do better or worse than the grep?
+
+### (2) Use of discover
+Look back through a project's .claude_history (claude's .bash_history in that project) to find real uses of discover.
+* For each use of discover:
+  Run the most likely roughly-equivilent grep and capture the results.
+  Did it do better or worse than the discover call?
+
+
+```
+  for each in ${every_discover[@]}; do
+    # The most likely roughly-equivilent grep-to-discover command that the model would have called.
+    # HINT: our transcripts are litered with "USE DISCOVER" so those shou8ld make perfect specimens for comparison.
+    case "$each" in
+    trace|usages) `grep -lr ...` ;;
+    definition) `grep -n ... <file> | head -n 1` ;;
+    ...
+  done
+```

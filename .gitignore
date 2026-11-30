@@ -36,3 +36,5 @@ target/
 *.png
 tmp/
 *.bak
+
+discover.conf

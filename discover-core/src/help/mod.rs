@@ -2,6 +2,7 @@
 
 pub mod attributes;
 pub mod callsites;
+pub mod completions;
 pub mod config;
 pub mod dead_code;
 pub mod dead_files;
@@ -82,11 +83,14 @@ impl Help for Generic {
   const COMMANDS: &'static [&'static str] = &["resolve", "inspect", "definition", "usages", "attributes", "endpoints", "importers", "trace", "callsites", "dead-code", "prune", "dead-files", "is-live"];
 }
 
-/// The page of `command` for language `H`: `config` for every language, any other subcommand only when `H` implements it.
+/// The page of `command` for language `H`: `config` and `completions` for every language, any other subcommand only when `H` implements it.
 pub fn page<H: Help>(command: &str) -> Option<Page> {
-  // `config` runs before any language is chosen, so every language has it.
+  // `config` and `completions` run before any language is chosen, so every language has them.
   if command == "config" {
     return Some(config::config());
+  }
+  if command == "completions" {
+    return Some(completions::completions());
   }
   // Leaves out a subcommand the language doesn't implement.
   if !H::COMMANDS.contains(&command) {
@@ -129,11 +133,15 @@ pub fn render(command: &str, page: &Page) -> String {
   text
 }
 
-/// Renders the top-level page, its COMMANDS section listing `config` and then each of `commands` with the summary from its page.
+/// Renders the top-level page, its COMMANDS section listing `config`, `completions` and then each of `commands` with the summary from its page.
 pub fn render_top(commands: &[(&str, Page)]) -> String {
-  // Lists `config` first, as it runs before any language is chosen.
-  let config = ("config", config::config());
-  let entries: Vec<String> = std::iter::once(&config)
+  // Lists `config` and `completions` first, as they run before any language is chosen.
+  let pre = [
+    ("config", config::config()),
+    ("completions", completions::completions()),
+  ];
+  let entries: Vec<String> = pre
+    .iter()
     .chain(commands.iter())
     .map(|(name, page)| format!("       {name}\n              {}", page.summary))
     .collect();

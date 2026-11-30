@@ -36,12 +36,14 @@ use std::process::ExitCode;
 pub const LANGUAGE: cli::Language = cli::Language {
   // Selects TypeScript with --lang=typescript.
   name: "typescript",
+  // Additional names and shorthands routed to this navigator.
+  aliases: &["ts", "javascript", "js", "nodejs", "node"],
   // Identifies TypeScript and JavaScript source files.
   extensions: &["ts", "tsx", "mts", "cts", "js", "jsx", "mjs", "cjs"],
   // Identifies a TypeScript or JavaScript project.
-  manifests: &["package.json"],
+  manifests: &["package.json", "tsconfig.json"],
   // Describes the default entry points in generated config files.
-  entry_defaults: "package.json source/module/main/bin, node commands in package.json scripts, Dockerfile CMD/ENTRYPOINT and docker-compose command, else the first of index, server, app, main at the root or in src/",
+  entry_defaults: "first existing of index.{ts,tsx,js,jsx}, src/index.{ts,tsx,js,jsx}, server.{ts,tsx,js,jsx}, src/server.{ts,tsx,js,jsx}, app.{ts,tsx,js,jsx}, src/app.{ts,tsx,js,jsx}",
   // Runs the function below.
   main,
   // Lists the subcommands TypeScript implements, for --help.
